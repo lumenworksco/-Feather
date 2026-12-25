@@ -214,6 +214,8 @@ final class TabStore: ObservableObject {
         selected?.ensureLoaded()
         lifecycle.enforce()
         tabsChanged()
+        // Launch work (restoring the session, compiling the blocking rules, first pages) leaves freed memory behind: return it once things settle.
+        Task { try? await Task.sleep(for: .seconds(20)); LifecycleManager.returnFreedMemory() }
     }
 
     // MARK: Links opened from other apps (default browser)

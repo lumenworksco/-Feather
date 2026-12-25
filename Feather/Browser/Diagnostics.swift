@@ -719,6 +719,95 @@ enum SelfTest {
             z.closeFind()
         }
 
+        // Silent playback must not keep a tab loaded (a muted autoplay video reports "playing" for as long as the page is open); sound still does.
+        // An unloaded tab's web view must really be freed, and a page opened with window.open, which runs in its opener's web process, is
+        // kept or unloaded together with it: unloading only one of the two frees almost nothing.
+        do {
+            let back = store.selected!
+            var wav = Data("RIFF".utf8)                                                         // 1 s of silent 8-bit samples
+            wav.append(contentsOf: [0x64, 0x1F, 0, 0] as [UInt8]); wav.append(Data("WAVEfmt ".utf8))
+            wav.append(contentsOf: [16, 0, 0, 0, 1, 0, 1, 0, 0x40, 0x1F, 0, 0, 0x40, 0x1F, 0, 0, 1, 0, 8, 0] as [UInt8])
+            wav.append(Data("data".utf8)); wav.append(contentsOf: [0x40, 0x1F, 0, 0] as [UInt8]); wav.append(Data(repeating: 0x80, count: 8000))
+            let wavURL = "data:audio/wav;base64,\(wav.base64EncodedString())"
+            func player(muted: Bool) -> URL {
+                let html = "<audio id=a loop \(muted ? "muted" : "") src=\"\(wavURL)\"></audio>"
+                return URL(string: "data:text/html;base64,\(Data(html.utf8).base64EncodedString())")!
+            }
+            let quiet = store.newTab(url: player(muted: true)), loud = store.newTab(url: player(muted: false))
+            for t in [quiet, loud] { await settle(t); _ = try? await t.webView?.evaluateJavaScript("document.getElementById('a').play().then(function(){return 1})") }
+            weak var quietView = quiet.webView
+            store.select(back.id); await pause(1.0)
+            let quietState = await quiet.webView?.requestMediaPlaybackState()
+            check("probe: a muted playing tab reports playing to WebKit", quietState == .playing)
+            for t in [quiet, loud] { t.lastActive = .distantPast }
+            store.lifecycle.enforce(limit: 1)
+            await waitUntil(10) { !quiet.isLoaded }; await pause(1.0)
+            check("a tab playing only muted media is unloaded", !quiet.isLoaded)
+            check("a tab playing sound is not unloaded", loud.isLoaded)
+            await waitUntil(5) { quietView == nil }
+            check("an unloaded tab's WKWebView is deallocated", quietView == nil)
+            store.close(quiet.id); store.close(loud.id)
+
+            func pid(_ t: Tab) -> pid_t { (t.webView?.value(forKey: "_webProcessIdentifier") as? pid_t) ?? 0 }
+            let opener = store.newTab(url: URL(string: "https://example.com")!); await settle(opener)
+            let before = store.tabs.count
+            _ = try? await opener.webView?.evaluateJavaScript("window.open('https://example.org/'); true")
+            await waitUntil(10) { store.tabs.count > before }
+            if let popup = store.selected, popup !== opener, store.tabs.count > before {
+                await settle(popup)
+                let shared = pid(opener)
+                check("probe: a window.open page shares its opener's web process", shared > 0 && shared == pid(popup), "\(pid(opener)) / \(pid(popup))")
+                store.select(back.id); await pause(0.5)
+                opener.lastActive = .distantPast; popup.lastActive = Date()
+                store.lifecycle.enforce(limit: 2)                                  // room for one inactive tab: the recent popup
+                await pause(4)
+                check("an old opener stays loaded while the page it opened is recent (unloading it alone frees nothing)", opener.isLoaded && popup.isLoaded)
+                popup.lastActive = .distantPast
+                store.lifecycle.enforce(limit: 2)
+                await waitUntil(10) { !opener.isLoaded && !popup.isLoaded }
+                check("opener and its window.open page are unloaded together", !opener.isLoaded && !popup.isLoaded, "opener=\(opener.isLoaded) popup=\(popup.isLoaded)")
+                await waitUntil(10) { kill(shared, 0) != 0 }
+                check("their shared web process exits", kill(shared, 0) != 0)
+                store.close(popup.id)
+            } else { check("window.open opens a tab", false) }
+            store.close(opener.id)
+            store.select(back.id); await pause(0.4)
+
+            // A background tab gives up the pages it keeps for an instant Back (each in a web process of its own); Back still works.
+            let walker = store.newTab(url: URL(string: "https://example.com")!); await settle(walker)
+            for u in ["https://www.iana.org/help/example-domains", "https://en.wikipedia.org/wiki/Feather"] { walker.open(URL(string: u)!); await settle(walker) }
+            let pool = walker.webView!.configuration.processPool
+            func processes() -> Int { (pool.value(forKey: "_webProcessCountIgnoringPrewarmed") as? Int) ?? -1 }
+            await pause(1.0)
+            let withCache = processes()
+            store.select(back.id); await pause(0.5)
+            await waitUntil(8) { processes() < withCache }
+            let without = processes()
+            check("a background tab's cached back pages release their web processes", without >= 0 && without < withCache, "\(withCache) -> \(without)")
+            store.select(walker.id); await pause(0.3)
+            walker.goBack(); await settle(walker); await pause(0.5)
+            check("Back still works after the cache was dropped (the page reloads)", walker.webView?.url?.host == "www.iana.org", walker.webView?.url?.absoluteString ?? "nil")
+            store.close(walker.id)
+            store.select(back.id); await pause(0.4)
+
+            // Unload Tab (the tab's right-click menu): unloads a tab the automatic rules would keep, asks before losing typed text.
+            let manual = store.newTab(url: player(muted: false)); await settle(manual)
+            _ = try? await manual.webView?.evaluateJavaScript("document.getElementById('a').play().then(function(){return 1})")
+            var asked = false
+            let selectedRefused = await store.lifecycle.unloadByUser(manual, confirm: { _ in asked = true; return true })
+            check("Unload Tab does nothing to the tab being looked at", !selectedRefused && manual.isLoaded)
+            store.select(back.id); await pause(0.5)
+            _ = try? await manual.webView?.evaluateJavaScript("window.__featherDirty = true")
+            let kept = await store.lifecycle.unloadByUser(manual, confirm: { _ in asked = true; return false })
+            check("Unload Tab asks before losing typed text, and Cancel keeps the tab", asked && !kept && manual.isLoaded)
+            weak var manualView = manual.webView
+            let done = await store.lifecycle.unloadByUser(manual, confirm: { _ in true })
+            await waitUntil(5) { manualView == nil }
+            check("Unload Tab unloads a tab playing sound once confirmed, and frees its web view", done && !manual.isLoaded && manualView == nil)
+            store.close(manual.id)
+            store.select(back.id); await pause(0.4)
+        }
+
         // Memory pressure.
         store.select(store.tabs[5].id)
         store.lifecycle.handlePressure(critical: true)

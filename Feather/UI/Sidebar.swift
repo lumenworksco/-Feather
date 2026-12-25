@@ -369,6 +369,9 @@ private struct TabMenu: View {
             if tab.groupID != nil { Button("Remove from Group") { Theme.animate { store.removeFromGroup(tab) } } }
         }
         Button("Reload") { tab.reloadOrStop() }
+        if tab.isLoaded, tab.id != store.selectedID, !store.isSplitMember(tab) {
+            Button("Unload Tab") { Task { await store.lifecycle.unloadByUser(tab) } }
+        }
         if tab.isPlayingAudio || tab.isMuted { Button(tab.isMuted ? "Unmute Tab" : "Mute Tab") { tab.toggleMute() } }
         if tab.isPlayingAudio { Button("Picture in Picture") { tab.pictureInPicture() } }
         if let host = tab.url?.host, store.settings.contentBlocking {
