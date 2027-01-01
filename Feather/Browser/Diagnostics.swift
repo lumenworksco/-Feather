@@ -314,6 +314,46 @@ enum SelfTest {
         for t in [t4, t3, t2] { store.close(t.id) }
         store.select(home.id); await pause(0.5)
 
+        // --- New tab page chosen by the user: loads in new tabs but behaves like a blank tab.
+        do {
+            let s = store.settings
+            check("new tab page: words are refused, an address is completed", !s.setNewTabPage("my notes") && s.newTabPage == nil
+                  && s.setNewTabPage("127.0.0.1:4747") && s.newTabPage?.absoluteString == "http://127.0.0.1:4747/")
+            s.setNewTabPage("example.com")
+            let visits = store.history.entries.filter { $0.url == "https://example.com/" }.map(\.visits)
+            let n = store.newTab(); let nf = await focusTime(); await settle(n); await pause(0.5)
+            check("new tab opens the chosen page", n.webView?.url?.absoluteString == "https://example.com/" && n.failure == nil, n.failure ?? "")
+            check("address field is empty and keeps focus over it", nf.ok && addressFocus().focused && store.address.text.isEmpty && store.selectedURL == nil, store.address.text)
+            check("the new tab page is not added to history", store.history.entries.filter { $0.url == "https://example.com/" }.map(\.visits) == visits)
+            var opened: [URL] = []
+            let original = Tab.openInOtherApp
+            Tab.openInOtherApp = { opened.append($0) }
+            func click(_ href: String, in tab: Tab) async {
+                _ = try? await tab.webView?.evaluateJavaScript("(() => { const a = document.createElement('a'); a.href = '\(href)'; a.click() })()")
+                await pause(0.4)
+            }
+            await click("obsidian://open?vault=V&file=N", in: n)
+            check("a note link on the new tab page opens Obsidian", opened.count == 1, "\(opened)")
+            await click("obsidian://new?vault=V&name=N", in: n)
+            n.open(URL(string: "https://example.org")!); await settle(n); await pause(0.3)
+            check("leaving the new tab page shows the address again", store.selectedURL?.host == "example.org")
+            await click("obsidian://open?vault=V&file=N", in: n)
+            check("other Obsidian links, and other sites, are refused", opened.count == 1, "\(opened)")
+            Tab.openInOtherApp = original
+            store.close(n.id)
+            let blank = store.newTab(); await settle(blank); store.close(blank.id)
+            store.reopenClosed(); await pause(0.3)
+            check("Reopen Closed Tab skips an unused new tab", store.selected?.url?.host == "example.org", store.selected?.url?.absoluteString ?? "-")
+            if let r = store.selected { store.close(r.id) }
+            s.setNewTabPage("http://127.0.0.1:9/")
+            let off = store.newTab(); await pause(2)
+            check("an unreachable new tab page is a failure on the same tab (start page shown)", off.failure != nil && off.isNewTabPage && store.address.text.isEmpty, off.failure ?? "no failure")
+            s.setNewTabPage("")
+            check("emptying the setting brings the start page back", s.newTabPage == nil && store.newTab().url == nil)
+            store.close(store.selected!.id); store.close(off.id)
+            store.select(home.id); await pause(0.5)
+        }
+
         // --- Pinning: pinned tabs form the front group; unpinning moves a tab to the top of the rest.
         let plain = store.newTab(); let pa = store.newTab(url: URL(string: "https://example.com")!); let pb = store.newTab(url: URL(string: "https://example.org")!)
         await settle(pa); await settle(pb)

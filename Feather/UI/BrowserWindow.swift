@@ -85,7 +85,7 @@ struct BrowserWindow: View {
             }
             #endif
             AddressFocus.installClickSelectsAll()
-            if store.selected?.url == nil { AddressFocus.request() }
+            if store.selectedURL == nil { AddressFocus.request() }
             else {
                 // macOS hands the first text field initial focus; with a page open, keystrokes belong to the page
                 // (Space should scroll, typing should not replace the URL).
@@ -411,7 +411,11 @@ private struct ContentArea: View {
                 StartPage(tab: tab, bookmarks: store.bookmarks, history: store.history, favicons: store.favicons)
                     .transition(.opacity)
             }
-            if let failure = tab.failure {
+            if tab.failure != nil, tab.insecureOffer == nil, tab.isNewTabPage {
+                // The user's new tab page cannot be reached: the start page is more use than an error.
+                StartPage(tab: tab, bookmarks: store.bookmarks, history: store.history, favicons: store.favicons, unreachable: tab.url?.host)
+                    .transition(.opacity)
+            } else if let failure = tab.failure {
                 ErrorState(message: failure, retry: { tab.reloadOrStop() },
                            insecure: tab.insecureOffer.map { offer in (host: offer.host ?? "this site", action: { tab.continueInsecurely() }) })
                     .transition(.opacity)

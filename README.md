@@ -30,7 +30,7 @@ A small, native macOS browser built on WebKit. Vertical sidebar tabs, a calm int
 - **USB security keys** (YubiKey and other FIDO2 keys) for sign-in and registration, including PIN entry (see [Security keys](#security-keys-yubikey-and-other-usb-fido2-keys)).
 - **Updates inside the app**: Feather checks for a new version about once a day (switch off in Settings), shows a banner, and installs it with one click, then reopens with your tabs. Updates are signed by the project owner; see [Updates](#updates).
 - **Default-browser support**: opens links from other apps.
-- A start page with your bookmarks and recent sites, a lavender brand palette, and animations that only run in response to what you do (all disabled by macOS *Reduce motion*).
+- A start page with your bookmarks and recent sites, or a page of your own for new tabs (Settings ▸ New tab page), a lavender brand palette, and animations that only run in response to what you do (all disabled by macOS *Reduce motion*).
 
 
 ## Keeping your tabs safe

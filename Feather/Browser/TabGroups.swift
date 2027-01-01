@@ -81,7 +81,7 @@ extension TabStore {
     @discardableResult
     func newTab(in groupID: UUID) -> Tab? {
         guard group(groupID) != nil else { return nil }
-        let tab = Tab(store: self)
+        let tab = Tab(url: settings.newTabPage, store: self)
         tab.groupID = groupID
         tabs.insert(tab, at: tabs.lastIndex { $0.groupID == groupID }.map { $0 + 1 } ?? tabs.count)
         updateGroup(groupID) { $0.isCollapsed = false }

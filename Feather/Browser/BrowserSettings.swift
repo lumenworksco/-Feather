@@ -46,6 +46,8 @@ final class BrowserSettings: ObservableObject {
     @Published private(set) var blockExceptions: [String] { didSet { defaults.set(blockExceptions, forKey: "blockExceptions") } }
     /// Open http:// addresses as https:// (see HTTPSOnly).
     @Published var httpsOnly: Bool { didSet { defaults.set(httpsOnly, forKey: "httpsOnly") } }
+    /// The page a new tab opens with; nil = Feather's own start page.
+    @Published private(set) var newTabPage: URL? { didSet { defaults.set(newTabPage?.absoluteString, forKey: "newTabPage") } }
     static let groupFoldChoices = [0, 30, 60, 120, 240]
     /// Look for new versions about once a day (a request to GitHub; nothing is installed without a click).
     @Published var autoUpdateCheck: Bool { didSet { defaults.set(autoUpdateCheck, forKey: "autoUpdateCheck") } }
@@ -73,8 +75,23 @@ final class BrowserSettings: ObservableObject {
         contentBlocking = defaults.object(forKey: "contentBlocking") as? Bool ?? true
         blockExceptions = defaults.stringArray(forKey: "blockExceptions") ?? []
         httpsOnly = defaults.object(forKey: "httpsOnly") as? Bool ?? true
+        newTabPage = defaults.string(forKey: "newTabPage").flatMap(URL.init(string:))
         groupFoldMinutes = defaults.integer(forKey: "groupFoldMinutes")
         autoUpdateCheck = defaults.object(forKey: "autoUpdateCheck") as? Bool ?? true
+    }
+
+    /// Sets the new tab page from what the user typed (empty = Feather's start page). False, changing nothing, if it is not a web address.
+    @discardableResult
+    func setNewTabPage(_ raw: String) -> Bool {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { newTabPage = nil; return true }
+        guard let url = AddressResolver.resolve(text), url != AddressResolver.searchURL(for: text), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.host?.isEmpty == false else { return false }
+        if parts.path.isEmpty { parts.path = "/" }               // the form WebKit reports, so the two can be compared
+        parts.scheme = parts.scheme?.lowercased()
+        parts.host = parts.host?.lowercased()
+        newTabPage = parts.url
+        return true
     }
 
     func zoom(for host: String) -> Double? { zoomLevels[host] }

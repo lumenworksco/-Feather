@@ -69,7 +69,7 @@ final class TabStore: ObservableObject {
     /// Which half of the "Bookmarks and History" window shows.
     @Published var libraryPane = LibraryPane.bookmarks
     @Published private(set) var selectedID: Tab.ID?
-    /// The selected tab's URL, published here so the single, long-lived address field can follow it without being rebuilt per tab.
+    /// The selected tab's URL (nil on a blank tab and on the new tab page), published here so the single, long-lived address field can follow it without being rebuilt per tab.
     @Published private(set) var selectedURL: URL?
     @Published private(set) var lastRestoreMilliseconds: Int?
     @Published private(set) var addressFocusRequest = 0
@@ -241,7 +241,7 @@ final class TabStore: ObservableObject {
 
     @discardableResult
     func newTab(url: URL? = nil, select: Bool = true) -> Tab {
-        let tab = Tab(url: url, store: self)
+        let tab = Tab(url: url ?? settings.newTabPage, store: self)
         tabs.append(tab)
         if select { self.select(tab.id) } else { tabsChanged() }
         if url == nil { focusAddress() }
@@ -264,9 +264,9 @@ final class TabStore: ObservableObject {
         selected?.lastActive = Date()
         if let s = split, !s.contains(id) { split = nil }             // picking a tab outside the pair ends the split
         selectedID = id
-        selectedURL = tab.url
+        selectedURL = tab.addressURL
         // Updated here, synchronously, not from a view's onChange: anything typed after this point must never be overwritten.
-        address.text = AddressFormat.pretty(tab.url)
+        address.text = AddressFormat.pretty(selectedURL)
         tab.lastActive = Date()
         tab.ensureLoaded()
         lifecycle.enforce()
@@ -290,7 +290,8 @@ final class TabStore: ObservableObject {
         if split?.contains(id) == true { split = nil }                // the other half simply carries on as a normal tab
         let closedGroup = group(tab.groupID)
         dropEmptyGroups(tab.groupID)
-        if var closed = tab.close() {
+        let untouched = tab.isNewTabPage                              // like a blank tab: nothing worth reopening
+        if var closed = tab.close(), !untouched {
             closed.group = closedGroup
             closedTabs.append(closed)
             if closedTabs.count > 10 { closedTabs.removeFirst() }
@@ -351,8 +352,8 @@ final class TabStore: ObservableObject {
 
     func tabURLChanged(_ tab: Tab) {
         guard tab.id == selectedID else { return }
-        selectedURL = tab.url
-        if !AddressFocus.fieldHasFocus() { address.text = AddressFormat.pretty(tab.url) }     // never clobber what is being typed
+        selectedURL = tab.addressURL
+        if !AddressFocus.fieldHasFocus() { address.text = AddressFormat.pretty(selectedURL) }     // never clobber what is being typed
     }
 
     func tab(withID id: UUID) -> Tab? { tabs.first { $0.id == id } }

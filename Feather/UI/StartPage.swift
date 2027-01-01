@@ -6,6 +6,8 @@ struct StartPage: View {
     @ObservedObject var bookmarks: Bookmarks
     @ObservedObject var history: History
     let favicons: Favicons
+    /// The host of the user's own new tab page, when this stands in for it because it could not be reached.
+    var unreachable: String?
 
     /// How many bookmarks the start page shows (the Bookmarks menu always lists all of them).
     static let maxTiles = 20
@@ -37,6 +39,13 @@ struct StartPage: View {
                     .reveal(delay: 0.05)
                 // No second search box: the address bar is focused on every new tab, so typing just works.
                 Text("Start typing to search Google").font(.system(size: 14)).foregroundStyle(.secondary).reveal(delay: 0.1)
+                if let unreachable {
+                    HStack(spacing: 8) {
+                        Text("Your new tab page (\(unreachable)) can’t be reached.").foregroundStyle(.secondary)
+                        Button("Try Again") { tab.reloadOrStop() }.buttonStyle(.plain).foregroundStyle(Brand.accent)
+                    }
+                    .font(.system(size: 12.5)).reveal(delay: 0.1)
+                }
             }
 
             if !bookmarks.items.isEmpty {

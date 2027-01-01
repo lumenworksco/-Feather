@@ -47,6 +47,23 @@ final class Tab: NSObject, ObservableObject, Identifiable {
     var isLoaded: Bool { webView != nil }
     var displayTitle: String { title.isEmpty ? (url?.host ?? "Start Page") : title }
 
+    /// Showing the page the user chose for new tabs (Settings ▸ New tab page). It is treated like a blank tab: empty address field, not in history.
+    var isNewTabPage: Bool { url != nil && url == store?.settings.newTabPage }
+    /// What the address field shows for this tab.
+    var addressURL: URL? { isNewTabPage ? nil : url }
+
+    /// Hands a link to another app. Replaced by the self-test.
+    static var openInOtherApp: (URL) -> Void = { NSWorkspace.shared.open($0) }
+
+    /// A few well-known schemes may open other apps from any page. Obsidian links only from the user's own new tab page (a notes page), and only
+    /// the one that opens a note: other Obsidian links can write to the vault, so no website gets to use them.
+    static func mayOpenInOtherApp(_ link: URL, from page: URL?, newTabPage: URL?) -> Bool {
+        let scheme = link.scheme?.lowercased() ?? ""
+        if ["mailto", "tel", "sms", "facetime"].contains(scheme) { return true }
+        guard scheme == "obsidian", link.host?.lowercased() == "open", let page, let home = newTabPage else { return false }
+        return page.scheme == home.scheme && page.host == home.host && page.port == home.port
+    }
+
     init(url: URL? = nil, title: String = "", store: TabStore) {
         self.url = url
         self.title = title
@@ -192,7 +209,11 @@ final class Tab: NSObject, ObservableObject, Identifiable {
     /// Local files need an explicit read grant for their folder; everything else is a normal request.
     private func load(_ url: URL, in wv: WKWebView) {
         if url.isFileURL { wv.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent()) }
-        else { wv.load(URLRequest(url: url)) }
+        else {
+            var request = URLRequest(url: url)
+            if isNewTabPage { request.timeoutInterval = 8 }          // a home server that is off: show the start page soon instead of a blank tab
+            wv.load(request)
+        }
     }
 
     // MARK: Find in page, zoom, print
@@ -268,9 +289,9 @@ extension Tab: WKNavigationDelegate {
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let url = navigationAction.request.url, let scheme = url.scheme?.lowercased(),
            !["http", "https", "about", "file", "blob", "data", "javascript"].contains(scheme) {
-            // Only hand a few well-known schemes to other apps, and only for a real click.
-            if navigationAction.navigationType == .linkActivated, ["mailto", "tel", "sms", "facetime"].contains(scheme) {
-                NSWorkspace.shared.open(url)
+            // Only hand a few schemes to other apps, and only for a click on a link.
+            if navigationAction.navigationType == .linkActivated, Self.mayOpenInOtherApp(url, from: webView.url, newTabPage: store?.settings.newTabPage) {
+                Self.openInOtherApp(url)
             }
             decisionHandler(.cancel)
             return
@@ -346,7 +367,7 @@ extension Tab: WKNavigationDelegate {
             gotInitialFocus = true
             if store?.selectedID == id && !AddressFocus.fieldHasFocus() { focusContent() }
         }
-        store?.history.record(url: url, title: webView.title ?? "")
+        if !isNewTabPage { store?.history.record(url: url, title: webView.title ?? "") }
         // A background tab that was still loading was exempt from unloading; now that it's done, re-check.
         if store?.selectedID != id { store?.lifecycle.enforce() }
         // The Tab and web view are held strongly only while the JS call runs, never during the download,

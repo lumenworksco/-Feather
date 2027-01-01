@@ -5,6 +5,8 @@ struct SettingsView: View {
     @ObservedObject var store: TabStore
     @ObservedObject private var settings: BrowserSettings
     @State private var newHost = ""
+    @State private var newTabAddress = ""
+    @State private var newTabInvalid = false
     @State private var confirmClearData = false
 
     init(store: TabStore) {
@@ -52,6 +54,17 @@ struct SettingsView: View {
 
     private var form: some View {
         Form {
+            Section("New tab page") {
+                HStack {
+                    TextField("Address", text: $newTabAddress, prompt: Text("Feather’s start page")).labelsHidden().onSubmit(setNewTabPage)
+                    Button("Set", action: setNewTabPage).disabled(newTabAddress == settings.newTabPage?.absoluteString ?? "")
+                    if settings.newTabPage != nil { Button("Reset") { newTabAddress = ""; setNewTabPage() } }
+                }
+                if newTabInvalid { Text("That isn’t a web address.").font(.caption).foregroundStyle(.red) }
+                Text("New tabs open this page, for example your own notes or dashboard, and you can still type in the address bar right away. Leave it empty for Feather’s start page, which also shows when the page can’t be reached. Links on it that open a note in Obsidian work.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .onAppear { newTabAddress = settings.newTabPage?.absoluteString ?? "" }
             Section("Inactive tabs") {
                 Picker("Mode", selection: $settings.inactiveMode) {
                     ForEach(InactiveMode.allCases) { Text($0.title).tag($0) }
@@ -128,6 +141,11 @@ struct SettingsView: View {
                 Task { await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) }
             }
         } message: { Text("You will be signed out of websites. Open tabs are not reloaded.") }
+    }
+
+    private func setNewTabPage() {
+        newTabInvalid = !settings.setNewTabPage(newTabAddress)
+        if !newTabInvalid { newTabAddress = settings.newTabPage?.absoluteString ?? "" }
     }
 
     private func addHost() { settings.addExcluded(newHost); newHost = "" }

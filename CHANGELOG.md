@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- **Your own new tab page** (Settings ▸ New tab page): new tabs open a page you choose, such as your notes or a dashboard. The address bar stays empty and focused, so typing works as before; the page is left out of history and Reopen Closed Tab, and Feather's start page shows if it can't be reached. Links on that page that open a note in Obsidian work (only there, and only links that open a note).
+
 ## 0.1.10-alpha
 - **Fixed: unloaded tabs could keep using memory.** Two causes, both found by measuring the web processes of a real run:
   - A page with a muted autoplay or background video (news, shop and product pages, apple.com) counted as "playing media" for as long as it was open, so it was never unloaded, whatever the limit. Now only playback you can hear (any frame, Web Audio included) or a video in picture in picture keeps a tab loaded. A tab you muted still counts as playing. In an 8-tab Memory Saver run, apple.com's 150–195 MB process now goes away and live tabs stay at the limit of 3 (it was 4).
