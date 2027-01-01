@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.11-alpha
 - **Your own new tab page** (Settings ▸ New tab page): new tabs open a page you choose, such as your notes or a dashboard. The address bar stays empty and focused, so typing works as before; the page is left out of history and Reopen Closed Tab, and Feather's start page shows if it can't be reached. Links on that page that open a note in Obsidian work (only there, and only links that open a note).
 
 ## 0.1.10-alpha
